@@ -2,12 +2,13 @@ import streamlit as st
 import json
 import os
 import random
+import uuid
 import re
 import urllib.request
 import urllib.error
 from datetime import date, datetime, timedelta
 
-st.set_page_config(page_title="LaqStudy", page_icon="📚", layout="wide")
+st.set_page_config(page_title="LAQ", page_icon="📚", layout="wide")
 
 # ---------- THEME ----------
 st.markdown("""
@@ -48,22 +49,7 @@ h2{letter-spacing:-.025em} h3{letter-spacing:-.02em}
 [data-testid="stProgressBar"]>div>div{background:linear-gradient(90deg,#9873ed,#d5a6f4,#eea7d8)}
 hr{border-color:#40314f}
 footer{visibility:hidden}
-/* 2.2 visual polish */
-.stApp{background-attachment:fixed}
-[data-testid="stSidebar"]{box-shadow:12px 0 42px #07040d55}
-[data-testid="stSidebar"] [data-testid="stVerticalBlock"]{gap:.65rem}
-[data-testid="stSidebar"] button{border-radius:12px!important}
-[data-testid="stMetric"]{position:relative;overflow:hidden;transition:transform .18s ease,border-color .18s ease}
-[data-testid="stMetric"]:hover{transform:translateY(-3px);border-color:#a88ad4}
-.laq-hero{background:radial-gradient(circle at 82% 18%,rgba(229,164,255,.25),transparent 23%),radial-gradient(circle at 8% 100%,rgba(139,102,255,.22),transparent 38%),linear-gradient(118deg,#41265d 0%,#2b2042 48%,#281b3b 100%)}
-.laq-panel{transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
-.laq-panel:hover{transform:translateY(-3px);border-color:#9274b8;box-shadow:0 15px 34px #0004}
-.laq-roast{display:flex;align-items:center;gap:13px;background:linear-gradient(105deg,#39274f,#2b203e 58%,#38233f);border:1px solid #76578e;border-left:4px solid #e6a4e8;border-radius:16px;padding:13px 17px;margin:0 0 22px;box-shadow:0 9px 26px #0003}
-.laq-roast-icon{font-size:1.55rem;filter:drop-shadow(0 0 9px #e4a3ff88)}
-.laq-roast-label{font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:#d7b9f3;font-weight:900;margin-bottom:3px}
-.laq-roast-text{font-size:.98rem;color:#fff1ff;font-weight:650}
-.stButton>button:focus{box-shadow:0 0 0 .18rem #bd9bfa55}
-@media(max-width:700px){.block-container{padding:1rem}.laq-hero{padding:20px}.laq-hero h1{font-size:1.75rem}.laq-premium{padding:19px}.laq-roast{padding:12px}}
+@media(max-width:700px){.block-container{padding:1rem}.laq-hero{padding:20px}.laq-hero h1{font-size:1.75rem}.laq-premium{padding:19px}}
 </style>
 """, unsafe_allow_html=True)
 
@@ -75,6 +61,9 @@ QUIZ_FILE = "quizzes.json"
 HISTORY_FILE = "quiz_history.json"
 TASK_FILE = "study_tasks.json"
 SETTINGS_FILE = "study_settings.json"
+PAYMENTS_FILE = "payment_requests.json"
+UPI_ID = "umabasvoju@oksbi"
+PREMIUM_PRICE = 20
 
 def load_data(filename, default):
     if not os.path.exists(filename):
@@ -106,7 +95,7 @@ def groq_request(prompt, system, max_tokens=2500):
     request = urllib.request.Request(
         "https://api.groq.com/openai/v1/chat/completions",
         data=json.dumps(payload).encode("utf-8"),
-        headers={"User-Agent":"LaqStudy/2.2","Authorization":f"Bearer {api_key}","Content-Type":"application/json"},
+        headers={"User-Agent":"LAQ/2.2","Authorization":f"Bearer {api_key}","Content-Type":"application/json"},
         method="POST"
     )
     try:
@@ -224,10 +213,10 @@ def brand_sidebar():
     logo_path = os.path.join(os.path.dirname(__file__), "laqstudy_logo.png")
     if os.path.exists(logo_path):
         st.sidebar.image(logo_path, width=150)
-    st.sidebar.markdown('<div class="laq-brand">Laq<span>Study</span></div><div class="laq-kicker">Make learning click.</div>', unsafe_allow_html=True)
+    st.sidebar.markdown('<div class="laq-brand">LAQ</div><div class="laq-kicker">Make learning click.</div>', unsafe_allow_html=True)
     st.sidebar.markdown(" ")
-    if premium_active():
-        st.sidebar.markdown('<span class="laq-pill">✦ PREMIUM DEMO ACTIVE</span>', unsafe_allow_html=True)
+    if st.session_state.get("laq_premium_active", False):
+        st.sidebar.markdown('<span class="laq-pill">✦ PREMIUM ACTIVE</span>', unsafe_allow_html=True)
     else:
         st.sidebar.caption("Your little corner for big comebacks.")
 
@@ -241,9 +230,9 @@ def dashboard():
     due = sum(1 for c in cards if c.get("due",date.today().isoformat()) <= date.today().isoformat())
     done_tasks = sum(1 for t in tasks if t.get("done"))
     total_tasks = len(tasks)
-    hero("YOUR PERSONAL STUDY SPACE","📚 LaqStudy","A calmer, smarter place to get that academic comeback going.")
-    if premium_active():
-        st.markdown('<div class="laq-tip">✦ <b>Premium demo is active.</b> Your extra study tools are ready. Go cause an academic comeback.</div>', unsafe_allow_html=True)
+    hero("YOUR PERSONAL STUDY SPACE","📚 LAQ","A calmer, smarter place to get that academic comeback going.")
+    if st.session_state.get("laq_premium_active", False):
+        st.markdown('<div class="laq-tip">✦ <b>LAQ Premium is active.</b> Your extra study tools are ready. Go cause an academic comeback.</div>', unsafe_allow_html=True)
     else:
         st.markdown('<div class="laq-tip">🌙 <b>Little steps, big results.</b> Your study space is ready. Premium demo is available whenever you want to preview the extras.</div>', unsafe_allow_html=True)
     cols = st.columns(4)
@@ -575,90 +564,112 @@ def planner_page():
     if st.button("Delete all completed tasks"):
         tasks=[t for t in tasks if not t.get("done")]; save_data(TASK_FILE,tasks); st.rerun()
 
-# ---------- PREMIUM DEMO ----------
+# ---------- PREMIUM / MANUAL UPI ----------
 def premium_page():
     settings = get_settings()
-    active = bool(settings.get("demo_premium", False))
-    notes = load_data(NOTES_FILE,{})
-    cards = load_data(FLASH_FILE,[])
-    history = load_data(HISTORY_FILE,[])
-    tasks = load_data(TASK_FILE,[])
-    st.markdown('<div class="laq-premium"><span class="laq-pill">✦ LAQSTUDY PLUS · PREVIEW</span><h2>Study smarter. Feel unstoppable.</h2><p style="color:#e0d0f1">A little extra power for the days when procrastination needs to retire.</p></div>', unsafe_allow_html=True)
+    payments = load_data(PAYMENTS_FILE, [])
+    active = bool(st.session_state.get("laq_premium_active", False))
+    st.markdown('<div class="laq-premium"><span class="laq-pill">✦ LAQ PREMIUM</span><h2>Unlock the extra study power.</h2><p style="color:#e0d0f1">One simple payment. A little less procrastination, a little more progress.</p></div>', unsafe_allow_html=True)
     st.write("")
     if active:
-        st.success("Premium demo unlocked on this device. No payment was made.")
-        if st.button("Turn off demo Premium",use_container_width=False):
-            set_demo_premium(False); st.rerun()
+        st.success("Premium is active in this browser session. 💜")
     else:
-        st.info("You're viewing a demo. Unlocking below only previews Premium features locally; it does not charge anyone or create a real subscription.")
-        if st.button("✨ Unlock Premium Demo",type="primary",use_container_width=True):
-            set_demo_premium(True); st.rerun()
-    st.subheader("What's inside")
+        st.markdown(f"### ₹{PREMIUM_PRICE} · Premium access")
+        st.write("Pay using any UPI app. After paying, submit the UPI transaction reference. LAQ's owner will verify the payment and approve access.")
+        upi_link = f"upi://pay?pa={UPI_ID}&pn=LAQ&am={PREMIUM_PRICE}&cu=INR&tn=LAQ%20Premium"
+        st.markdown(f"**UPI ID:** `{UPI_ID}`")
+        st.link_button("Open UPI app to pay ₹20", upi_link, type="primary", use_container_width=True)
+        st.caption("If the button does not open an app, copy the UPI ID above and pay ₹20 manually in Google Pay, PhonePe, Paytm or another UPI app.")
+        with st.form("laq_payment_request", clear_on_submit=True):
+            customer = st.text_input("Your name or email", placeholder="How should we identify your request?")
+            utr = st.text_input("UPI transaction reference / UTR", placeholder="Enter it after completing payment")
+            submitted = st.form_submit_button("Submit payment for verification", type="primary", use_container_width=True)
+        if submitted:
+            if not customer.strip() or not utr.strip():
+                st.warning("Enter your name/email and the UPI reference number.")
+            elif any(str(p.get("utr", "")).strip().lower() == utr.strip().lower() for p in payments):
+                st.error("That transaction reference has already been submitted.")
+            else:
+                request_id = "LAQ-" + uuid.uuid4().hex[:10].upper()
+                payments.append({"request_id":request_id,"customer":customer.strip(),"utr":utr.strip(),"amount":PREMIUM_PRICE,"status":"pending","created":datetime.now().isoformat(timespec="minutes")})
+                save_data(PAYMENTS_FILE, payments)
+                st.success("Request submitted. Save this request code:")
+                st.code(request_id)
+                st.info("Premium will not activate until the payment is checked and approved.")
+        st.divider()
+        st.subheader("Already submitted a payment?")
+        request_code = st.text_input("Enter your LAQ request code", key="laq_check_request")
+        if st.button("Check approval", use_container_width=True):
+            match = next((p for p in payments if p.get("request_id", "").upper() == request_code.strip().upper()), None)
+            if match and match.get("status") == "approved":
+                st.session_state["laq_premium_active"] = True
+                st.success("Payment approved! Premium unlocked. 💜")
+                st.rerun()
+            elif match:
+                st.info("Your request is still pending verification.")
+            else:
+                st.error("Request code not found. Check it and try again.")
+
+    st.subheader("What's inside Premium")
     features = [
         ("📈","Deep-dive analytics","See quiz performance, study activity, and revision progress in one place."),
         ("🎯","Exam readiness snapshot","Get a quick overview of your notes, question bank, flashcards, and unfinished tasks."),
         ("🗓️","Focus sprint","Turn your existing study tasks into a short, manageable study session."),
-        ("🌌","Exclusive Plus identity","A special Premium status and a richer study dashboard experience."),
+        ("🌌","Exclusive LAQ identity","A special Premium status and a richer study dashboard experience."),
     ]
     cols=st.columns(2)
     for i,(emoji,title,desc) in enumerate(features):
         with cols[i%2]:
             st.markdown(f'<div class="laq-panel"><div style="font-size:1.65rem">{emoji}</div><h3>{title}</h3><p style="color:#c6b8d8">{desc}</p></div>',unsafe_allow_html=True)
-    st.write("")
-    st.subheader("Free vs Premium")
-    st.markdown("""
-| Feature | Free | Premium demo |
-|:--|:--:|:--:|
-| Notes, flashcards & quizzes | ✓ | ✓ |
-| AI study tools | ✓ | ✓ |
-| Study planner | ✓ | ✓ |
-| Advanced progress snapshot | — | ✦ |
-| Exam readiness overview | — | ✦ |
-| Focus sprint | — | ✦ |
-| Premium status & styling | — | ✦ |
-""")
-    if active:
-        st.divider()
-        st.subheader("✦ Your Premium Study Lab")
-        a,b,c=st.columns(3)
-        a.metric("Notes saved",len(notes))
-        b.metric("Flashcards",len(cards))
-        c.metric("Quiz attempts",len(history))
-        total_tasks=len(tasks); done=sum(1 for t in tasks if t.get("done"))
-        d,e=st.columns(2)
-        d.metric("Planner progress",f"{done}/{total_tasks}")
-        average=sum(float(h.get("percentage",0)) for h in history)/len(history) if history else 0
-        e.metric("Average quiz score",f"{average:.1f}%")
-        if history:
-            st.caption("Your quiz-score trend")
-            st.line_chart([float(h.get("percentage",0)) for h in history],y_label="Score (%)")
-        else:
-            st.caption("Complete a quiz and your progress trend will appear here.")
-        st.markdown('<div class="laq-tip">⚡ <b>Focus sprint:</b> Pick one task, study for 25 minutes, then take a 5-minute break. Tiny boss battle. You vs. the syllabus.</div>',unsafe_allow_html=True)
-        unfinished=[t for t in tasks if not t.get("done")]
-        if unfinished:
-            st.write("**Choose your next mission**")
-            chosen=st.selectbox("Study task",[t.get("title","Study task") for t in unfinished],label_visibility="collapsed")
-            if st.button("Start my focus sprint",type="primary"):
-                st.session_state["focus_sprint_task"]=chosen
-                st.session_state["focus_sprint_started"]=True
-            if st.session_state.get("focus_sprint_started"):
-                st.success(f"Mission selected: {st.session_state.get('focus_sprint_task')}. Set a 25-minute timer and get moving!")
-        else:
-            st.caption("Add a task in Study Planner to unlock your next focus mission.")
-    st.caption("Demo only: Premium status is stored locally in study_settings.json. It is not payment verification, account security, or a real subscription. Anyone with access to this local app can switch the demo on or off.")
+    st.caption("Manual UPI workflow: a submitted reference is not proof of payment. The owner must verify the money arrived before approving it.")
+
+
+def payment_admin_page():
+    st.title("LAQ · Payment approvals")
+    st.caption("Private owner area. Never share your admin PIN.")
+    try:
+        admin_pin = str(st.secrets.get("LAQ_ADMIN_PIN", ""))
+    except Exception:
+        admin_pin = ""
+    if not admin_pin:
+        st.warning("Admin approval is not configured yet. Add LAQ_ADMIN_PIN to your Streamlit app Secrets before using this page.")
+        st.code('LAQ_ADMIN_PIN = "choose-a-long-private-pin"')
+        return
+    entered = st.text_input("Admin PIN", type="password")
+    if entered != admin_pin:
+        st.info("Enter the admin PIN to view payment requests.")
+        return
+    payments = load_data(PAYMENTS_FILE, [])
+    pending = [p for p in payments if p.get("status") == "pending"]
+    st.metric("Pending requests", len(pending))
+    if not pending:
+        st.success("No pending payment requests.")
+    for p in pending:
+        with st.container(border=True):
+            st.write(f"**{p.get('customer','Customer')}** · ₹{p.get('amount', PREMIUM_PRICE)}")
+            st.write(f"UPI reference: `{p.get('utr','')}`")
+            st.caption(f"Request: {p.get('request_id','')} · {p.get('created','')}")
+            if st.button("Approve after checking bank receipt", key=f"approve_{p.get('request_id')}", type="primary"):
+                p["status"] = "approved"
+                p["approved_at"] = datetime.now().isoformat(timespec="minutes")
+                save_data(PAYMENTS_FILE, payments)
+                st.success("Approved. The customer can now enter their LAQ request code to activate Premium.")
+                st.rerun()
+    approved = [p for p in payments if p.get("status") == "approved"]
+    st.caption(f"Approved requests: {len(approved)}")
+
 
 # ---------- SETTINGS / BACKUP ----------
 def settings_page():
     hero("YOUR DATA, YOUR CONTROL","⚙️ Settings & Backup","Keep your study work safe. Make backups now, not after disaster.")
     st.subheader("Download a complete backup")
     files={NOTES_FILE:load_data(NOTES_FILE,{}),FLASH_FILE:load_data(FLASH_FILE,[]),QUIZ_FILE:load_data(QUIZ_FILE,[]),HISTORY_FILE:load_data(HISTORY_FILE,[]),TASK_FILE:load_data(TASK_FILE,[]),SETTINGS_FILE:load_data(SETTINGS_FILE,{"demo_premium":False})}
-    backup=json.dumps({"app":"LaqStudy","version":"2.2","exported":datetime.now().isoformat(),"data":files},ensure_ascii=False,indent=2)
-    st.download_button("⬇️ Download all LaqStudy data",backup,file_name=f"laqstudy-backup-{date.today().isoformat()}.json",mime="application/json",type="primary",use_container_width=True)
+    backup=json.dumps({"app":"LAQ","version":"2.2","exported":datetime.now().isoformat(),"data":files},ensure_ascii=False,indent=2)
+    st.download_button("⬇️ Download all LAQ data",backup,file_name=f"laq-backup-{date.today().isoformat()}.json",mime="application/json",type="primary",use_container_width=True)
     st.caption("This includes notes, flashcards, quizzes, quiz history and planner tasks. Keep the backup somewhere safe.")
     st.divider()
     st.subheader("Restore a backup")
-    upload=st.file_uploader("Choose a LaqStudy backup JSON file",type=["json"])
+    upload=st.file_uploader("Choose an LAQ backup JSON file",type=["json"])
     if upload and st.button("Restore backup",type="primary"):
         try:
             data=json.loads(upload.getvalue().decode("utf-8"))["data"]
@@ -686,50 +697,9 @@ pages=[
     st.Page(quizzes_page,title="Quizzes",icon="🎯"),
     st.Page(planner_page,title="Study Planner",icon="📅"),
     st.Page(premium_page,title="Premium",icon="✨"),
+    st.Page(payment_admin_page,title="Payment Admin",icon="🔒"),
     st.Page(settings_page,title="Settings & Backup",icon="⚙️")
 ]
 navigation=st.navigation(pages)
 brand_sidebar()
-
-# A fresh roast is selected once per browser session, not on every Streamlit rerun.
-OPENING_ROASTS = [
-    "The CEO of procrastination has arrived. The board meeting is overdue. 😭",
-    "Your notes missed you. Your deadlines did not.",
-    "Staring at the dashboard does NOT count as studying. Nice try.",
-    "Your potential called. It said stop making it wait.",
-    "Breaking news: the syllabus is still not going to finish itself.",
-    "Welcome back! Your academic comeback has been waiting in the lobby.",
-    "You opened LaqStudy. Character development detected. Finally.",
-    "Your flashcards are ready. They have been more productive than you today.",
-    "A reminder that 'I'll do it later' is not a study technique.",
-    "The exam is approaching. Perhaps we should approach the books too?",
-    "Welcome, legend. Let's turn those 47 open tabs into actual knowledge.",
-    "Your future self is watching. Please make them proud. No pressure. 👀",
-    "The procrastination department called. You're being promoted to customer.",
-    "One page at a time. Even Rome wasn't built during one more scroll.",
-    "Your brain has entered the chat. Please give it something to do.",
-    "You can't spell academic comeback without 'come back' to studying. Sort of.",
-    "The textbook is not haunted. You can open it.",
-    "Today's forecast: 99% chance of learning, if you actually start.",
-    "Your distractions have had enough screen time. Your notes want a turn.",
-    "Welcome back! Let's make your GPA less of a thriller movie.",
-    "The study plan is looking at you like: 'So... are we doing this?'",
-    "Your goals called. They said the scrolling session was getting suspiciously long.",
-    "You have unlimited potential and a very limited number of tomorrows.",
-    "Achievement unlocked: opened the study app. Next quest: study something.",
-    "Your notes are organized. Now if only your life would follow their example.",
-    "A wild student appeared! It used Open App. It's not very effective... yet.",
-    "The syllabus has challenged you to a duel. Bring a pen.",
-    "No more negotiating with procrastination. It is a terrible lawyer.",
-    "Welcome back, academic weapon. Please equip the weapon this time.",
-    "Your comeback arc starts now. The montage budget is zero, so let's study."
-]
-if "laqstudy_opening_roast" not in st.session_state:
-    st.session_state["laqstudy_opening_roast"] = random.choice(OPENING_ROASTS)
-st.markdown(
-    '<div class="laq-roast"><div class="laq-roast-icon">🔥</div>'
-    '<div><div class="laq-roast-label">Your daily-ish reality check</div>'
-    f'<div class="laq-roast-text">{st.session_state["laqstudy_opening_roast"]}</div></div></div>',
-    unsafe_allow_html=True
-)
 navigation.run()
